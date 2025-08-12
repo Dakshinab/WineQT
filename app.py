@@ -1,103 +1,87 @@
+# app.py
+
 import streamlit as st
 import pandas as pd
 import numpy as np
-import pickle
 import matplotlib.pyplot as plt
 import seaborn as sns
-import plotly.express as px
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_squared_error, r2_score
 
-# Load model and scaler
-model = pickle.load(open('model.pkl', 'rb'))
-scaler = pickle.load(open('scaler.pkl', 'rb'))
+# App title
+st.title("🍷 Wine Quality Prediction (WineQT Dataset)")
 
-# Load dataset
-df = pd.read_csv('data/WineQT.csv')
+# Upload dataset
+uploaded_file = st.file_uploader("Upload WineQT.csv", type=["csv"])
 
-# ----------------- STREAMLIT APP -----------------
-st.set_page_config(page_title="Wine Quality Prediction", layout="wide")
+if uploaded_file is not None:
+    # Load data
+    df = pd.read_csv(uploaded_file)
 
-st.title("🍷 Wine Quality Prediction App")
-st.write("This app predicts wine quality based on its physicochemical properties. Dataset: WineQT (Regression)")
+    st.subheader("📄 Dataset Preview")
+    st.dataframe(df.head())
 
-# Sidebar navigation
-menu = st.sidebar.radio("Navigation", ["Data Exploration", "Visualisation", "Prediction", "Model Performance"])
+    # Cleaning: remove duplicates, handle missing values
+    st.subheader("🧹 Data Cleaning")
+    st.write(f"Rows before cleaning: {df.shape[0]}")
+    df.drop_duplicates(inplace=True)
+    df.dropna(inplace=True)
+    st.write(f"Rows after cleaning: {df.shape[0]}")
 
-# ----------------- DATA EXPLORATION -----------------
-if menu == "Data Exploration":
-    st.subheader("Dataset Overview")
-    st.write(f"Shape: {df.shape}")
-    st.write(df.head())
-
-    st.subheader("Data Types")
-    st.write(df.dtypes)
-
-    st.subheader("Missing Values")
-    st.write(df.isnull().sum())
-
-    st.subheader("Summary Statistics")
+    # Show summary stats
+    st.subheader("📊 Summary Statistics")
     st.write(df.describe())
 
-    # Interactive filtering
-    st.subheader("Filter Data")
-    quality_filter = st.slider("Minimum Quality", float(df["quality"].min()), float(df["quality"].max()), float(df["quality"].min()))
-    filtered_df = df[df["quality"] >= quality_filter]
-    st.write(filtered_df)
-
-# ----------------- VISUALISATION -----------------
-elif menu == "Visualisation":
-    st.subheader("Wine Data Visualisations")
-
-    # 1. Histogram
-    st.write("### Quality Distribution")
-    fig1 = px.histogram(df, x="quality", nbins=20, title="Wine Quality Distribution")
-    st.plotly_chart(fig1)
-
-    # 2. Correlation Heatmap
-    st.write("### Correlation Heatmap")
-    fig2, ax = plt.subplots(figsize=(10, 6))
+    # Correlation heatmap
+    st.subheader("🔍 Correlation Heatmap")
+    fig, ax = plt.subplots(figsize=(10, 6))
     sns.heatmap(df.corr(), annot=True, cmap="coolwarm", ax=ax)
-    st.pyplot(fig2)
+    st.pyplot(fig)
 
-    # 3. Scatter plot
-    feature_x = st.selectbox("Select X-axis feature", df.columns[:-1])
-    feature_y = st.selectbox("Select Y-axis feature", df.columns[:-1])
-    fig3 = px.scatter(df, x=feature_x, y=feature_y, color="quality", title=f"{feature_x} vs {feature_y}")
-    st.plotly_chart(fig3)
+    # Feature/target split
+    if "quality" in df.columns:
+        X = df.drop("quality", axis=1)
+        y = df["quality"]
 
-# ----------------- PREDICTION -----------------
-elif menu == "Prediction":
-    st.subheader("Predict Wine Quality")
+        # Train-test split
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=0.2, random_state=42
+        )
 
-    # Dynamically create inputs for all features
-    feature_values = []
-    for col in df.columns[:-1]:  # excluding 'quality'
-        val = st.number_input(f"Enter {col}", float(df[col].min()), float(df[col].max()), float(df[col].mean()))
-        feature_values.append(val)
+        # Scale features
+        scaler = StandardScaler()
+        X_train_scaled = scaler.fit_transform(X_train)
+        X_test_scaled = scaler.transform(X_test)
 
-    if st.button("Predict"):
-        input_data = np.array([feature_values])
-        input_scaled = scaler.transform(input_data)
-        prediction = model.predict(input_scaled)[0]
-        st.success(f"Predicted Wine Quality: {prediction:.2f}")
+        # Train model
+        model = LinearRegression()
+        model.fit(X_train_scaled, y_train)
 
-# ----------------- MODEL PERFORMANCE -----------------
-elif menu == "Model Performance":
-    st.subheader("Model Performance")
+        # Predict
+        y_pred = model.predict(X_test_scaled)
 
-    from sklearn.metrics import mean_squared_error, r2_score
+        # Evaluation
+        mse = mean_squared_error(y_test, y_pred)
+        r2 = r2_score(y_test, y_pred)
 
-    # Prepare scaled test data
-    X = df.drop("quality", axis=1)
-    y = df["quality"]
-    X_scaled = scaler.transform(X)
-    y_pred = model.predict(X_scaled)
+        st.subheader("📈 Model Performance")
+        st.write(f"Mean Squared Error: {mse:.2f}")
+        st.write(f"R² Score: {r2:.2f}")
 
-    mse = mean_squared_error(y, y_pred)
-    r2 = r2_score(y, y_pred)
+        # Prediction on user input
+        st.subheader("🔮 Predict Wine Quality")
+        user_input = {}
+        for col in X.columns:
+            user_input[col] = st.number_input(f"Enter {col}", value=float(df[col].mean()))
 
-    st.write(f"**Mean Squared Error (MSE):** {mse:.2f}")
-    st.write(f"**R² Score:** {r2:.2f}")
-
-    # Plot actual vs predicted
-    fig4 = px.scatter(x=y, y=y_pred, labels={'x': 'Actual Quality', 'y': 'Predicted Quality'}, title="Actual vs Predicted Quality")
-    st.plotly_chart(fig4)
+        if st.button("Predict"):
+            user_df = pd.DataFrame([user_input])
+            user_df_scaled = scaler.transform(user_df)
+            prediction = model.predict(user_df_scaled)[0]
+            st.success(f"Predicted Wine Quality: {prediction:.2f}")
+    else:
+        st.error("The dataset must contain a 'quality' column.")
+else:
+    st.info("Please upload the WineQT.csv file to start.")
